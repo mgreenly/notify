@@ -12,6 +12,14 @@ linters:
     - revive
     - unconvert
     - unparam
+  exclusions:
+    rules:
+      # internal/proc exists to run the commands the config file names, so
+      # its command line is a variable by design. Nowhere else may be.
+      - path: internal/proc/
+        linters:
+          - gosec
+        text: G204
 
 formatters:
   enable:
