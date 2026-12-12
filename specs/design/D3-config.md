@@ -4,7 +4,7 @@ The settings are one JSON object in `$XDG_CONFIG_HOME/notify/config.json`, or `$
 
 Every error names the file: its `Summary` is `config <path>: <problem>`, and `cli` prints it after `notify: `. The problems the stories show are stated verbatim; the rest follow the same pattern. A file is read through a bound, `MaxBytes`, so the config never costs more than fixed memory.
 
-Addresses are checked because they become message headers: a bare address `net/mail` accepts, at most 254 bytes, nothing else, so no value can add a header or force a header line past its length limit. Endpoints are checked to be absolute `http` or `https` URLs so a typo fails at load, not as an unreachable host.
+Addresses are checked because they become message headers: a bare ASCII address `net/mail` accepts, at most 254 bytes, nothing else, since an address cannot be RFC 2047 encoded and the header stays 7-bit (`from_name` may be non-ASCII; it is encoded), so no value can add a header or force a header line past its length limit. Endpoints are checked to be absolute `http` or `https` URLs so a typo fails at load, not as an unreachable host.
 
 ## REQUIREMENTS
 
@@ -24,7 +24,7 @@ Addresses are checked because they become message headers: a bare address `net/m
 - R-SSR0-YDAJ: When a key appears more than once in the object, `Load` MUST check and keep its last value only.
 - R-STYX-C518: When `from`, `to`, `from_name`, `token_endpoint`, `consent_endpoint` or `gmail_endpoint` is present with a value that is not a JSON string, null included, `Load`'s problem MUST be `"<key>" must be a string`.
 - R-SV6T-PWRX: When `client_id_command`, `client_secret_command`, `refresh_token_command` or `store_refresh_token_command` is present with a value that is not a non-empty JSON array of strings whose first string is not empty, `Load`'s problem MUST be `"<key>" must be a non-empty array of strings`.
-- R-SWEQ-3OIM: When `from` or `to` is present and is not a bare address, that is a string `net/mail.ParseAddress` accepts with an empty name whose parsed address equals the string, and which is at most 254 bytes long, `Load`'s problem MUST be `"<key>" is not an email address`.
+- R-W0WT-EDHS: When `from` or `to` is present and is not a bare address, that is a string of only ASCII bytes, at most 254 bytes long, that `net/mail.ParseAddress` accepts with an empty name and whose parsed address equals the string, `Load`'s problem MUST be `"<key>" is not an email address`.
 - R-SXMM-HG9B: When `from_name` contains a `\r` or `\n`, `Load`'s problem MUST be `"from_name" contains a line break`.
 - R-SYUI-V800: When `token_endpoint`, `consent_endpoint` or `gmail_endpoint` is present and is not an absolute URL with the scheme `http` or `https` and a non-empty host, `Load`'s problem MUST be `"<key>" is not an http or https URL`.
 - R-T02F-8ZQP: When the contents have more than one of the problems `not valid JSON`, `not a JSON object`, `unknown key`, `must be a string`, `must be a non-empty array of strings`, `is not an email address`, `contains a line break` and `is not an http or https URL`, `Load` MUST report the first in this order: not valid JSON, not a JSON object, unknown key, then the value checks key by key in the order `from`, `from_name`, `to`, `client_id_command`, `client_secret_command`, `refresh_token_command`, `store_refresh_token_command`, `token_endpoint`, `consent_endpoint`, `gmail_endpoint`.

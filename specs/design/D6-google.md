@@ -6,7 +6,7 @@ Sending uses the `users.messages.send` JSON form: a `POST` of `{"raw": "<base64u
 
 Google's documentation is the proof of these shapes: the `users.messages.send` reference (both URIs, the `Message` body, `raw` as the base64url-encoded RFC 2822 message, `gmail.send` among the scopes that suffice) and the OAuth 2.0 for installed applications guide (the consent and token endpoints, the code and refresh grants and their fields, PKCE with `S256`, `error=access_denied` on refusal). The web-server guide documents `access_type=offline` as what makes Google issue a refresh token, and `prompt=consent` as what makes it issue a new one when one exists. No live request proved them; the hand-run send after release does.
 
-Every failure is a `*diag.Error`. A refusal (any non-2xx answer) quotes Google's response body as sent, bounded by `diag.MaxQuoteBytes`. A request that cannot be made or whose answer cannot be read is "cannot reach" the endpoint, with the transport's own error as unquoted detail. A success answer is read through `MaxResponseBytes`. No credential, code or token is ever put in an error.
+Every failure is a `*diag.Error` but one: a failure reading `message` comes back from `Send` as a plain error wrapping the read error, so `errors.Is` and `errors.As` find it (`diag.Error` wraps nothing). A refusal (any non-2xx answer) quotes Google's response body as sent, bounded by `diag.MaxQuoteBytes`. A request that cannot be made or whose answer cannot be read is "cannot reach" the endpoint, with the transport's own error as unquoted detail. A success answer is read through `MaxResponseBytes`. No credential, code or token is ever put in an error.
 
 ## REQUIREMENTS
 
