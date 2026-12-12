@@ -1,0 +1,64 @@
+name: Release
+
+# Tag v<semver> on main, a prerelease part allowed (v1.2.0-rc.1), build
+# metadata (+...) never. The binary must report the tag as its version.
+# GoReleaser builds the archives and publishes the GitHub release, as a
+# prerelease when the tag has a prerelease part.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: Check the tag is v<semver> without build metadata
+        run: |
+          if ! printf '%s\n' "$GITHUB_REF_NAME" | grep -qE '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?$'; then
+            echo "release: tag $GITHUB_REF_NAME is not v<semver> without build metadata" >&2
+            exit 1
+          fi
+
+      - name: Check the tag matches the binary's reported version
+        run: |
+          # Observable check: build the binary and compare what --version
+          # prints against the tag, rather than scraping the source.
+          if ! out=$(go build -o bin/notify ./cmd/notify 2>&1); then
+            printf 'release: cannot build notify\n\n%s\n' "$(printf '%s\n' "$out" | sed 's/^/> /')" >&2
+            exit 1
+          fi
+          # The x sentinel keeps trailing newlines, so the output must be
+          # exactly the version plus one newline.
+          if ! got=$(bin/notify --version 2>&1; rc=$?; echo x; exit $rc); then
+            printf 'release: notify --version failed\n\n%s\n' "$(printf '%s' "${got%x}" | sed 's/^/> /')" >&2
+            exit 1
+          fi
+          got=${got%x}
+          if [ "$got" != "$GITHUB_REF_NAME"$'\n' ]; then
+            printf 'release: tag %s != notify --version\n\n%s\n' \
+              "$GITHUB_REF_NAME" "$(printf '%s' "$got" | sed 's/^/> /')" >&2
+            exit 1
+          fi
+
+      - name: Build and publish with GoReleaser
+        uses: goreleaser/goreleaser-action@v7
+        with:
+          distribution: goreleaser
+          version: latest
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
