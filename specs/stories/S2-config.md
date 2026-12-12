@@ -1,6 +1,6 @@
 # Stories — config
 
-Where notify finds its settings and how it fails when they are missing or wrong. The settings are one JSON file, `$XDG_CONFIG_HOME/notify/config.json`, or `~/.config/notify/config.json` when `XDG_CONFIG_HOME` is unset; `send` reads it. It names the sender address (`from`), the sender's display name (`from_name`) and the recipient (`to`), and gives each of the three credentials, the client id (`client_id_command`), the client secret (`client_secret_command`) and the refresh token (`refresh_token_command`), as a command to run: an argv array run directly, without a shell, whose stdout is the credential. `store_refresh_token_command`, an argv array of the same kind, is the command that stores a new refresh token, given the value on its stdin. Three optional keys name the full URL of each Google endpoint: `token_endpoint` (default `https://oauth2.googleapis.com/token`), `consent_endpoint` (default `https://accounts.google.com/o/oauth2/v2/auth`) and `gmail_endpoint` (default `https://gmail.googleapis.com/gmail/v1/users/me/messages/send`); they exist so the program can be exercised against a local fake. Every story here uses this file, the fixture, unless it says otherwise:
+Where notify finds its settings and how it fails when they are missing or wrong. The settings are one JSON file, `$XDG_CONFIG_HOME/notify/config.json`, or `~/.config/notify/config.json` when `XDG_CONFIG_HOME` is unset; `send` and `login` read it. It names the sender address (`from`), the sender's display name (`from_name`) and the recipient (`to`), and gives each of the three credentials, the client id (`client_id_command`), the client secret (`client_secret_command`) and the refresh token (`refresh_token_command`), as a command to run: an argv array run directly, without a shell, whose stdout is the credential, less one trailing line break (`\n` or `\r\n`); nothing else is trimmed. `store_refresh_token_command`, an argv array of the same kind, is the command that stores a new refresh token, given the value on its stdin. Each command requires only the keys it uses: `send` requires `from`, `to`, `client_id_command`, `client_secret_command` and `refresh_token_command`, and `from_name` is optional; `login` requires `client_id_command`, `client_secret_command` and `store_refresh_token_command`. A key the program does not know is an error. Three optional keys name the full URL of each Google endpoint: `token_endpoint` (default `https://oauth2.googleapis.com/token`), `consent_endpoint` (default `https://accounts.google.com/o/oauth2/v2/auth`) and `gmail_endpoint` (default `https://gmail.googleapis.com/gmail/v1/users/me/messages/send`); they exist so the program can be exercised against a local fake. Every story here uses this file, the fixture, unless it says otherwise:
 
 ```json
 {
@@ -14,7 +14,7 @@ Where notify finds its settings and how it fails when they are missing or wrong.
 }
 ```
 
-A failure in this group exits 1 with a diagnostic on stderr, leaves stdout empty, and sends no message. A diagnostic about the file names the file and what is wrong with it. No credential value ever appears in any output; when a credential command fails, only its stderr is quoted, never its stdout.
+Every story here runs `send`. A failure in this group exits 1 with a diagnostic on stderr, leaves stdout empty, and sends no message; a config failure happens before anything is printed on stdout, whichever command reads the file. A diagnostic about the file names the file and what is wrong with it. The client secret and the refresh token never appear in any output, nor, for `login`, the code or any access token; the client id appears only in `login`'s consent URL. `send` prints no credential and no access token on either stream. When a credential command fails, only its stderr is quoted, never its stdout.
 
 ## A person keeps the config under XDG_CONFIG_HOME
 
@@ -44,6 +44,7 @@ Preconditions:
 Postconditions:
 
 - One message was sent, as the fixture at `/home/someone/xdg/notify/config.json` describes.
+- Nothing was written to disk.
 - No credential appears on stdout or stderr.
 
 ## A person keeps the config in ~/.config
@@ -73,6 +74,7 @@ Preconditions:
 Postconditions:
 
 - One message was sent, as the fixture describes.
+- Nothing was written to disk.
 - No credential appears on stdout or stderr.
 
 ## A person points notify at a local fake
@@ -118,6 +120,7 @@ Postconditions:
 
 - The fake's token endpoint received one refresh-token grant, and its Gmail endpoint received one message.
 - No request went to Google.
+- Nothing was written to disk.
 - No credential appears on stdout or stderr.
 
 ## An agent sends a message before notify is set up
@@ -205,6 +208,36 @@ Preconditions:
 - `notify` is on PATH.
 - `HOME` is `/home/someone` and `XDG_CONFIG_HOME` is unset.
 - `/home/someone/.config/notify/config.json` holds the fixture without the `to` key.
+
+Postconditions:
+
+- No message was sent.
+
+## An agent sends a message with a config that has a key notify does not know
+
+Command:
+
+```
+$ printf 'Build finished.\n' | notify send --subject 'Build done'
+```
+
+Options:
+
+- `--subject TEXT`: the message's subject.
+
+Output:
+
+```
+notify: config /home/someone/.config/notify/config.json: unknown key "bcc"
+```
+
+Exits 1. The line is on stderr; stdout is empty.
+
+Preconditions:
+
+- `notify` is on PATH.
+- `HOME` is `/home/someone` and `XDG_CONFIG_HOME` is unset.
+- `/home/someone/.config/notify/config.json` holds the fixture with one more key, `"bcc": "audit@example.com"`.
 
 Postconditions:
 

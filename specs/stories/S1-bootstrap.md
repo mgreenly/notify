@@ -48,6 +48,32 @@ Postconditions:
 
 - Nothing has changed.
 
+## A person runs notify with no command
+
+Command:
+
+```
+$ notify
+```
+
+Output:
+
+```
+notify: no command given
+
+see 'notify --help' for usage
+```
+
+Exits 2. The text is on stderr; stdout is empty.
+
+Preconditions:
+
+- `notify` is on PATH.
+
+Postconditions:
+
+- Nothing has changed.
+
 ## A person mistypes a command
 
 Command:
