@@ -21,7 +21,7 @@ Stories and designs are working material, not a constraint. Only the build run a
 - Go 1.26 or later.
 - `golangci-lint` v2, configured by `.golangci.yml` here.
 - GNU `make`, for the developer targets; no gate runs through it.
-- The modules `go.mod` requires, in the module cache. `go.sum` is committed and the gates run offline.
+- The modules `go.mod` requires, in the module cache. Today it requires none: the program uses the standard library only, so there is no `go.sum`, and the gates run offline. A module added later brings a committed `go.sum`.
 
 Prefer the standard library, then a widely used public module. Adding one is a decision: the user's, or a delivery's, recorded with its reason. The binary is built with `CGO_ENABLED=0`, so a module that needs cgo cannot be used.
 
@@ -41,6 +41,8 @@ These rules govern everything `go test ./...` runs. Tests are offline (loopback 
 
 A live test is the only kind that reaches an external service. It is a `*_live_test.go` file behind `//go:build live` with `TestLive*` functions, which `go test ./...` never runs and `make live` runs as `go test -tags live -count=1 -run '^TestLive' ./...`. It proves lightly that the whole is glued together, about one per external service, leaving behavior, edge cases and error paths to the unit tests; it carries the id it proves and the gap counts it; the code under test runs locally and only the external service is real; it reads credentials from the environment, fails rather than skips when one is missing, and no credential appears in the repository or in test output. It runs only as gate 5.
 
+No live test exists today, by the design's choice (`specs/design/D1-command-line.md`): notify takes its credentials from the commands its config names, not from the environment a live test reads, so the one real end-to-end send is run by hand with the installed binary after a release (see Releasing). These rules stand for a live test a later change may add.
+
 ## Gates
 
 Run from the repo root, in order; every command must exit 0. No skipped tests and no disabled linters. A per-finding suppression (`//nolint` and the like) is a skip the run never adds; a finding it cannot fix or believes wrong is filed as an issue.
@@ -48,8 +50,8 @@ Run from the repo root, in order; every command must exit 0. No skipped tests an
 1. `test -z "$(gofmt -l .)"` (fix with `make fmt`)
 2. `go build ./...`
 3. `go test -race ./...`
-4. `GOLANGCI_LINT_CACHE="$(git rev-parse --absolute-git-dir)/golangci-lint" golangci-lint run` (`make lint` runs this form)
-5. `make live`, only when the phase's diff against the last phase commit adds or modifies a `*_live_test.go` file; otherwise it is not run and not counted. A missing credential is then a missing tool: file an issue, never pass or skip.
+4. `GOLANGCI_LINT_CACHE="$(git rev-parse --absolute-git-dir)/golangci-lint" golangci-lint run` (`make lint` runs this form). `.golangci.yml` excludes gosec G204 (a command started from a variable) for `internal/proc/` only, since that package exists to run the commands the config names; anywhere else G204 is a finding.
+5. `make live`, only when the phase's diff against the last phase commit adds or modifies a `*_live_test.go` file; otherwise it is not run and not counted. A missing credential is then a missing tool: file an issue, never pass or skip. With no live test today, this gate does not run.
 
 ## Commit conventions
 
@@ -95,5 +97,6 @@ Release machinery, the version bump, tags, `install.sh`, `.goreleaser.yaml` and 
 2. Commit on `main` and push `main`.
 3. Tag the commit `vX.Y.Z` and push the tag. The workflow builds with GoReleaser and publishes Linux and macOS amd64 and arm64 archives and checksums; a prerelease tag (`vX.Y.Z-rc.1`) publishes a GitHub prerelease.
 4. Once `gh release view vX.Y.Z` succeeds, install it from the checkout with `INSTALL_VERSION=vX.Y.Z sh install.sh`, which puts the binary in `~/.local/bin`. A release is not done until this step is. Plain `sh install.sh` installs the newest stable release.
+5. With the installed binary and the machine's real config, send one message (`printf 'test\n' | notify send --subject 'notify vX.Y.Z'`) and confirm it arrives. This hand-run send is the only end-to-end proof against Google; no test reaches it.
 
 `notify --version` then prints `vX.Y.Z`.
