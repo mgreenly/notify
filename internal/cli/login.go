@@ -95,7 +95,7 @@ func login(ctx context.Context, env Env) error {
 
 // loginReadLine reads one line from r: the bytes before the first "\n" or
 // before end of input, less one trailing "\r". It reads no more than
-// MaxPasteBytes+1 bytes of the line.
+// MaxPasteBytes+2 bytes of r, with no buffering beyond them.
 func loginReadLine(r io.Reader) (string, error) {
 	tooLong := &diag.Error{Summary: "the pasted address is too long"}
 	buf := make([]byte, MaxPasteBytes+1)

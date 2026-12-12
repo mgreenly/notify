@@ -423,27 +423,43 @@ func TestLoginReadError(t *testing.T) {
 	}
 }
 
-// R-X16G-ROZC: a line longer than MaxPasteBytes fails, having read no more
-// than MaxPasteBytes+1 bytes of it and made no HTTP request.
+// R-W5SE-XGGK: a line longer than MaxPasteBytes fails, having read no more
+// than MaxPasteBytes+2 bytes of Stdin and made no HTTP request.
 func TestLoginPasteTooLong(t *testing.T) {
-	t.Run("endless line", func(t *testing.T) {
-		r := newLoginRig(t, http.StatusOK, loginTokenOK, loginCreds()...)
-		stdin := &loginCountingReader{b: 'a'}
-		env := r.te.Env()
-		env.Stdin = stdin
-		got := cli.Run(context.Background(), []string{"login"}, env)
-		loginAssertTooLong(t, r, got)
-		if n := stdin.Served(); n > cli.MaxPasteBytes+1 {
-			t.Errorf("read %d bytes of the line, want at most %d", n, cli.MaxPasteBytes+1)
-		}
-	})
-	t.Run("one byte over", func(t *testing.T) {
-		r := newLoginRig(t, http.StatusOK, loginTokenOK, loginCreds()...)
-		state, _ := loginExpected(t)
-		paste := loginPaste(loginCode, state)
-		r.te.Stdin = newStdin(paste + "&pad=" + strings.Repeat("a", cli.MaxPasteBytes+1-len(paste)-len("&pad=")) + "\n")
-		loginAssertTooLong(t, r, r.run())
-	})
+	state, _ := loginExpected(t)
+	paste := loginPaste(loginCode, state)
+	// line returns a paste n bytes long that would otherwise be accepted.
+	line := func(n int) string {
+		return paste + "&pad=" + strings.Repeat("a", n-len(paste)-len("&pad="))
+	}
+	for _, tc := range []struct {
+		name    string
+		data    string
+		endless bool
+	}{
+		{"endless line", "", true},
+		{"endless paste", paste + "&pad=", true},
+		{"one byte over then line feed", line(cli.MaxPasteBytes+1) + "\n" + paste + "\n", false},
+		{"one byte over at end of input", line(cli.MaxPasteBytes + 1), false},
+		{"one byte over then carriage return and line feed", line(cli.MaxPasteBytes+1) + "\r\n", false},
+		{"one byte over then carriage return at end", line(cli.MaxPasteBytes+1) + "\r", false},
+		{"two carriage returns", line(cli.MaxPasteBytes) + "\r\r\n", false},
+		{"carriage return mid line", line(cli.MaxPasteBytes) + "\ra", true},
+		{"far over then line feed", line(4*cli.MaxPasteBytes) + "\n", false},
+		{"far over then carriage return and line feed", line(4*cli.MaxPasteBytes) + "\r\n", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newLoginRig(t, http.StatusOK, loginTokenOK, loginCreds()...)
+			stdin := &loginCountingReader{data: []byte(tc.data), fill: 'a', endless: tc.endless}
+			env := r.te.Env()
+			env.Stdin = stdin
+			got := cli.Run(context.Background(), []string{"login"}, env)
+			loginAssertTooLong(t, r, got)
+			if n := stdin.Served(); n > cli.MaxPasteBytes+2 {
+				t.Errorf("read %d bytes of Stdin, want at most %d", n, cli.MaxPasteBytes+2)
+			}
+		})
+	}
 }
 
 func loginAssertTooLong(t *testing.T, r *loginRig, got int) {

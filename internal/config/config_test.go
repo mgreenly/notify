@@ -353,11 +353,15 @@ func TestLoadMustBeCommand(t *testing.T) {
 	}
 }
 
-// R-SWEQ-3OIM
+// R-W0WT-EDHS
 func TestLoadNotAddress(t *testing.T) {
 	// address returns a bare address n bytes long.
 	address := func(n int) string { return "a@" + strings.Repeat("b", n-6) + ".com" }
 	bad := []string{
+		// net/mail accepts these, but they are not ASCII.
+		"é@example.com",
+		"a@exämple.com",
+		"日本@例え.jp",
 		"",
 		"nope",
 		"Agent <a@example.com>",

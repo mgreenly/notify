@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/mgreenly/notify/internal/diag"
 )
@@ -305,6 +306,11 @@ func (k kind) check(key, s string) string {
 func bareAddress(s string) bool {
 	if len(s) > maxAddressBytes {
 		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] >= utf8.RuneSelf {
+			return false
+		}
 	}
 	a, err := mail.ParseAddress(s)
 	return err == nil && a.Name == "" && a.Address == s

@@ -141,9 +141,11 @@ func encodeWords(s string) string {
 const maxOffset = 24 * 3600
 
 // date formats t to the second, in its own zone unless that zone's offset is
-// not whole minutes or is a day or more, which the format cannot carry.
+// not whole minutes or is a day or more, which the format cannot carry, or
+// the year there is outside 0 through 9999, which net/mail cannot parse.
 func date(t time.Time) string {
-	if _, off := t.Zone(); off%60 != 0 || off >= maxOffset || off <= -maxOffset {
+	_, off := t.Zone()
+	if off%60 != 0 || off >= maxOffset || off <= -maxOffset || t.Year() < 0 || t.Year() > 9999 {
 		t = t.UTC()
 	}
 	return t.Format(time.RFC1123Z)

@@ -253,22 +253,36 @@ func (r *loginErrReader) Read(p []byte) (int, error) {
 	return 0, r.err
 }
 
-// loginCountingReader yields the byte b without end and counts what it
-// served.
+// loginCountingReader yields data, then the byte fill without end when
+// endless is set or end of input otherwise, and counts what it served.
 type loginCountingReader struct {
-	b      byte
-	mu     sync.Mutex
-	served int
+	data    []byte
+	fill    byte
+	endless bool
+	mu      sync.Mutex
+	served  int
 }
 
 func (r *loginCountingReader) Read(p []byte) (int, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	for i := range p {
-		p[i] = r.b
+	if len(p) == 0 {
+		return 0, nil
 	}
-	r.served += len(p)
-	return len(p), nil
+	n := 0
+	if r.served < len(r.data) {
+		n = copy(p, r.data[r.served:])
+	}
+	if r.endless {
+		for ; n < len(p); n++ {
+			p[n] = r.fill
+		}
+	}
+	r.served += n
+	if n == 0 {
+		return 0, io.EOF
+	}
+	return n, nil
 }
 
 // Served returns how many bytes were read.

@@ -283,27 +283,112 @@ func names() []string {
 	return out
 }
 
-// R-UAEL-S9X3
-func TestFromRoundTrips(t *testing.T) {
-	for _, from := range addresses {
-		for _, name := range names() {
-			h := baseHeader()
-			h.From, h.FromName = from, name
-			m := parse(t, write(t, h, strings.NewReader("x")))
-			a, err := mail.ParseAddress(m.Header.Get("From"))
-			if err != nil {
-				t.Fatalf("name %q: ParseAddress(%q): %v", name, m.Header.Get("From"), err)
+// atext is every character RFC 5322 allows in an atom.
+const atext = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!#$%&'*+-/=?^_`{|}~"
+
+// bareAddresses are ASCII addresses of at most 254 bytes in the forms a bare
+// address takes: dot-atoms with every atext character, domain literals, and
+// the 254-byte bound.
+var bareAddresses = []string{
+	"a@b.c",
+	"a@b",
+	"agent@example.com",
+	"first.last+tag@sub.example.co.uk",
+	"a.b.c.d@e.f.g.h",
+	"!#$%&'*+-/=?^_`{|}~@example.com",
+	"user@x-y.example",
+	"o'neil@example.ie",
+	"x@[127.0.0.1]",
+	"1234567890@123.456",
+	strings.Repeat("l", 64) + "@" + strings.Repeat("d", 185) + ".com",
+	strings.Repeat("a", 252) + "@b",
+	"a@" + strings.Repeat("b.", 125) + "c",
+	strings.Repeat("{|}~", 40) + "@" + strings.Repeat("=", 89),
+}
+
+// genBare makes n bare addresses from random atoms of atext.
+func genBare(n int) []string {
+	r := &splitmix{state: 7}
+	atom := func() string {
+		var b strings.Builder
+		for range 1 + r.IntN(8) {
+			b.WriteByte(atext[r.IntN(len(atext))])
+		}
+		return b.String()
+	}
+	dotAtom := func() string {
+		parts := make([]string, 1+r.IntN(4))
+		for i := range parts {
+			parts[i] = atom()
+		}
+		return strings.Join(parts, ".")
+	}
+	out := make([]string, n)
+	for i := range out {
+		out[i] = dotAtom() + "@" + dotAtom()
+	}
+	return out
+}
+
+// checkBare fails unless every one of addrs is a bare address: ASCII, at
+// most 254 bytes, and given back unchanged with no name by ParseAddress.
+func checkBare(t *testing.T, addrs []string) {
+	t.Helper()
+	for _, s := range addrs {
+		for i := 0; i < len(s); i++ {
+			if s[i] >= 0x80 {
+				t.Fatalf("fixture %q is not ASCII", s)
 			}
-			if a.Address != from || a.Name != name {
-				t.Fatalf("name %q, from %q: parsed name %q, address %q", name, from, a.Name, a.Address)
-			}
+		}
+		if len(s) > 254 {
+			t.Fatalf("fixture %q is %d bytes", s, len(s))
+		}
+		a, err := mail.ParseAddress(s)
+		if err != nil || a.Address != s || a.Name != "" {
+			t.Fatalf("fixture %q is not a bare address: %v, %+v", s, err, a)
 		}
 	}
 }
 
-// R-UBMI-61NS
+// R-W24P-S58H
+func TestFromRoundTrips(t *testing.T) {
+	checkBare(t, bareAddresses)
+	gen := genBare(300)
+	checkBare(t, gen)
+	if n := len(strings.Repeat("l", 64) + "@" + strings.Repeat("d", 185) + ".com"); n != 254 {
+		t.Fatalf("bound fixture is %d bytes", n)
+	}
+	check := func(from, name string) {
+		t.Helper()
+		h := baseHeader()
+		h.From, h.FromName = from, name
+		m := parse(t, write(t, h, strings.NewReader("x")))
+		a, err := mail.ParseAddress(m.Header.Get("From"))
+		if err != nil {
+			t.Fatalf("name %q, from %q: ParseAddress(%q): %v", name, from, m.Header.Get("From"), err)
+		}
+		if a.Address != from || a.Name != name {
+			t.Fatalf("name %q, from %q: parsed name %q, address %q", name, from, a.Name, a.Address)
+		}
+	}
+	all := names()
+	for _, from := range bareAddresses {
+		for _, name := range all {
+			check(from, name)
+		}
+	}
+	for i, from := range gen {
+		check(from, "")
+		check(from, all[i%len(all)])
+	}
+}
+
+// R-W3CM-5WZ6
 func TestToRoundTrips(t *testing.T) {
-	for _, to := range addresses {
+	gen := genBare(1000)
+	checkBare(t, bareAddresses)
+	checkBare(t, gen)
+	for _, to := range append(append([]string{}, bareAddresses...), gen...) {
 		h := baseHeader()
 		h.To = to
 		m := parse(t, write(t, h, strings.NewReader("x")))
@@ -342,13 +427,47 @@ func TestSubjectRoundTrips(t *testing.T) {
 	}
 }
 
-// R-UE2A-XL56
+// R-W4KI-JOPV
 func TestDate(t *testing.T) {
 	ny, err := time.LoadLocation("America/New_York")
 	if err != nil {
 		ny = time.FixedZone("EST", -5*3600)
 	}
-	for _, d := range []time.Time{
+	first := time.Date(0, 1, 1, 0, 0, 0, 0, time.UTC)
+	last := time.Date(9999, 12, 31, 23, 59, 59, 999999999, time.UTC)
+	zones := []*time.Location{
+		time.UTC,
+		time.FixedZone("", -12*3600),
+		time.FixedZone("", 14*3600),
+		time.FixedZone("", 5*3600+30*60),
+		time.FixedZone("", -(3*3600 + 25*60 + 17)),
+		time.FixedZone("", 30*3600),
+		time.FixedZone("", -30*3600),
+		ny,
+	}
+	dates := []time.Time{
+		first,
+		first.Add(999999999),
+		time.Date(0, 2, 29, 12, 0, 0, 0, time.UTC),
+		time.Date(1, 1, 1, 0, 0, 0, 0, time.UTC),
+		time.Date(99, 7, 4, 1, 2, 3, 4, time.UTC),
+		time.Date(999, 12, 31, 23, 59, 59, 500, time.UTC),
+		time.Date(1000, 1, 1, 0, 0, 0, 0, time.UTC),
+		last,
+		last.Truncate(time.Second),
+	}
+	r := &splitmix{state: 11}
+	for range 2000 {
+		dates = append(dates, time.Date(r.IntN(10000), time.Month(1+r.IntN(12)), 1+r.IntN(28),
+			r.IntN(24), r.IntN(60), r.IntN(60), r.IntN(1e9), time.UTC))
+	}
+	var cases []time.Time
+	for _, d := range dates {
+		for _, z := range zones {
+			cases = append(cases, d.In(z))
+		}
+	}
+	cases = append(cases, []time.Time{
 		when,
 		time.Date(2026, 1, 2, 3, 4, 5, 999999999, time.UTC),
 		time.Date(1999, 12, 31, 23, 59, 59, 0, time.FixedZone("", 5*3600+45*60)),
@@ -363,7 +482,12 @@ func TestDate(t *testing.T) {
 		time.Date(2026, 5, 5, 5, 5, 5, 0, time.FixedZone("", -100*3600)),
 		time.Date(2026, 5, 5, 5, 5, 5, 0, time.FixedZone("", 23*3600+59*60)),
 		time.Date(2026, 5, 5, 5, 5, 5, 0, time.FixedZone("", -(23*3600+59*60))),
-	} {
+	}...)
+	for _, d := range cases {
+		if y := d.UTC().Year(); y < 0 || y > 9999 {
+			t.Fatalf("fixture %v is outside the years 0 through 9999", d)
+		}
+		want := time.Unix(d.Unix(), 0)
 		h := baseHeader()
 		h.Date = d
 		m := parse(t, write(t, h, strings.NewReader("x")))
@@ -371,8 +495,8 @@ func TestDate(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%v: ParseDate(%q): %v", d, m.Header.Get("Date"), err)
 		}
-		if !got.Equal(d.Truncate(time.Second)) {
-			t.Errorf("%v: Date %q parses as %v", d, m.Header.Get("Date"), got)
+		if !got.Equal(want) {
+			t.Fatalf("%v: Date %q parses as %v, want %v", d, m.Header.Get("Date"), got, want)
 		}
 	}
 }
